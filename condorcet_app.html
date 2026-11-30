@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voting and Condorcet Cycles</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: Georgia, serif;
+  background: #f0ede8;
+  color: #222;
+  padding: 28px 20px 60px;
+  line-height: 1.65;
+  min-width: 640px;
+}
+.page-title { max-width: 920px; margin: 0 auto 20px; text-align: center; }
+.page-title h1 { font-size: 21px; font-weight: bold; color: #111; }
+.page-title p  { font-size: 13px; color: #666; margin-top: 5px; }
+
+/* ── Mode toggle ───────────────────────────────────────────────────── */
+.mode-toggle { max-width: 920px; margin: 0 auto 22px; display: flex; justify-content: center; }
+.mode-tabs { display: flex; border: 1px solid #bbb; border-radius: 5px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+.mode-tab {
+  padding: 8px 32px; font-size: 13px; font-family: Georgia, serif;
+  border: none; cursor: pointer; background: white; color: #888;
+  transition: background 0.12s, color 0.12s;
+}
+.mode-tab.active { background: #2e3450; color: white; font-weight: bold; }
+.mode-tab:not(.active):hover { background: #f5f3f0; color: #555; }
+
+/* ── Voter columns ─────────────────────────────────────────────────── */
+.voters-wrap {
+  max-width: 920px; margin: 0 auto 26px;
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px;
+}
+.voter-card { background: white; border: 1px solid #ccc; border-radius: 6px; padding: 18px 16px 20px; }
+.voter-name { font-size: 15px; font-weight: bold; color: #111; text-align: center; margin-bottom: 2px; }
+.voter-hint { font-size: 11px; color: #bbb; text-align: center; margin-bottom: 13px; }
+
+/* ranking mode */
+.rank-list { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+.rank-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 10px; border-radius: 5px;
+  border: 1px solid #ddd; border-left-width: 3px;
+  cursor: grab; user-select: none; transition: box-shadow 0.1s; background: white;
+}
+.rank-item:hover { box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
+.rank-item.dragging { opacity: 0.35; }
+.drag-handle { color: #ccc; font-size: 13px; flex-shrink: 0; }
+.rank-num    { font-size: 10.5px; font-weight: bold; color: #aaa; width: 24px; flex-shrink: 0; }
+.opt-emoji   { font-size: 19px; flex-shrink: 0; }
+.opt-name    { font-size: 12.5px; font-weight: bold; flex: 1; line-height: 1.25; }
+
+/* utility mode */
+.util-inputs { display: flex; flex-direction: column; gap: 7px; }
+.util-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 5px;
+  border: 1px solid #ddd; border-left-width: 3px;
+}
+.util-input {
+  margin-left: auto; width: 62px;
+  padding: 5px 8px; text-align: right;
+  border: 1px solid #ccc; border-radius: 3px;
+  font-size: 14px; font-family: Georgia, serif; color: #111;
+  -moz-appearance: textfield;
+}
+.util-input::-webkit-outer-spin-button,
+.util-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.util-input:focus { outline: none; border-color: #3949ab; box-shadow: 0 0 0 2px #3949ab22; }
+
+/* option color themes (shared by rank-item and util-row) */
+.opt-french { border-left-color: #3949ab; background: #f0f2fc; }
+.opt-salad  { border-left-color: #388e3c; background: #f1f8f1; }
+.opt-mc     { border-left-color: #e64a19; background: #fef4ee; }
+.opt-french .opt-name { color: #3949ab; }
+.opt-salad  .opt-name { color: #2e7d32; }
+.opt-mc     .opt-name { color: #bf360c; }
+
+/* ── Results section ───────────────────────────────────────────────── */
+.results-wrap { max-width: 920px; margin: 0 auto; background: white; border: 1px solid #ccc; border-radius: 6px; padding: 22px 26px; }
+.results-title { font-size: 15px; font-weight: bold; color: #111; margin-bottom: 16px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
+
+.matchups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+.matchup-card { border: 1px solid #ddd; border-radius: 5px; padding: 14px 12px 12px; background: #fafafa; text-align: center; }
+.matchup-opts { display: flex; justify-content: center; align-items: flex-start; gap: 6px; margin-bottom: 10px; }
+.m-opt { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.m-opt-emoji { font-size: 22px; }
+.m-opt-name  { font-size: 11px; color: #666; line-height: 1.2; }
+.m-opt-score { font-size: 24px; font-weight: bold; margin-top: 2px; }
+.score-win  { color: #111; }
+.score-lose { color: #ccc; }
+.score-eq   { color: #888; }
+.m-vs { font-size: 12px; color: #ccc; font-weight: bold; padding-top: 28px; flex-shrink: 0; }
+.m-winner-badge { display: inline-block; font-size: 11.5px; font-weight: bold; color: white; padding: 3px 11px; border-radius: 20px; }
+
+/* ranking breakdown */
+.m-breakdown { font-size: 11px; color: #999; margin-top: 7px; line-height: 1.7; }
+
+/* utility breakdown table */
+.util-bd { margin-top: 9px; border-top: 1px solid #eee; padding-top: 7px; }
+.util-bd-row {
+  display: grid; grid-template-columns: 38px 1fr 14px 1fr;
+  align-items: center; margin-bottom: 3px; font-size: 11px;
+}
+.bd-name  { color: #bbb; text-align: right; padding-right: 6px; font-size: 10.5px; }
+.bd-val-a { text-align: right; padding-right: 5px; }
+.bd-val-b { text-align: left; padding-left: 5px; }
+.bd-mid   { text-align: center; color: #ddd; font-size: 10px; }
+.bd-hi    { color: #222; font-weight: bold; }
+.bd-lo    { color: #ccc; }
+.bd-eq    { color: #888; }
+.util-bd-total {
+  display: grid; grid-template-columns: 38px 1fr 14px 1fr;
+  margin-top: 5px; padding-top: 5px; border-top: 1px solid #e0e0e0;
+  font-size: 11.5px; font-weight: bold;
+}
+.total-lbl { color: #aaa; text-align: right; padding-right: 6px; font-size: 10.5px; }
+.total-a   { text-align: right; padding-right: 5px; }
+.total-b   { text-align: left; padding-left: 5px; }
+
+/* ── Summary boxes ─────────────────────────────────────────────────── */
+.summary-box { border-radius: 5px; padding: 14px 18px; }
+.summary-winner  { background: #f1f8f1; border: 1px solid #a5d6a7; border-left: 4px solid #388e3c; }
+.summary-cycle   { background: #fff8e1; border: 1px solid #ffe082; border-left: 4px solid #f9a825; }
+.summary-utility { background: #e8eaf6; border: 1px solid #c5cae9; border-left: 4px solid #3949ab; }
+.summary-label { font-size: 15px; font-weight: bold; margin-bottom: 5px; }
+.summary-winner  .summary-label { color: #1b5e20; }
+.summary-cycle   .summary-label { color: #5d4037; }
+.summary-utility .summary-label { color: #1a237e; }
+.summary-sub { font-size: 13px; color: #555; margin-top: 3px; }
+
+.cycle-chain { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-top: 10px; }
+.cycle-arrow { color: #bbb; font-size: 18px; font-weight: bold; }
+.opt-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 12px; border-radius: 20px; font-size: 12.5px; font-weight: bold; border: 1px solid;
+}
+.pill-french { background: #e8eaf6; color: #3949ab; border-color: #c5cae9; }
+.pill-salad  { background: #e8f5e9; color: #2e7d32; border-color: #c8e6c9; }
+.pill-mc     { background: #fbe9e7; color: #bf360c; border-color: #ffccbc; }
+
+.soc-ranking { margin-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+.soc-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.soc-rank { font-size: 11px; color: #aaa; width: 22px; text-align: right; flex-shrink: 0; }
+.soc-pill { flex: 1; }
+.soc-pts  { font-size: 12px; color: #888; white-space: nowrap; }
+.soc-note { font-size: 12.5px; color: #3949ab; margin-top: 10px; font-style: italic; }
+
+/* ── Reset button ──────────────────────────────────────────────────── */
+.reset-btn {
+  display: block; margin: 18px auto 0;
+  background: none; border: 1px solid #ccc; border-radius: 4px;
+  padding: 5px 16px; font-size: 12px; color: #888; cursor: pointer;
+  font-family: Georgia, serif;
+}
+.reset-btn:hover { border-color: #aaa; color: #555; }
+</style>
+</head>
+<body>
+
+<div class="page-title">
+  <h1>Voting and Condorcet Cycles</h1>
+  <p id="subtitle">Drag each voter's list to reorder preferences &nbsp;·&nbsp; The matchups update automatically</p>
+</div>
+
+<!-- ── Mode toggle ──────────────────────────────────────────────────── -->
+<div class="mode-toggle">
+  <div class="mode-tabs">
+    <button class="mode-tab active" id="tab-ranking" onclick="setMode('ranking')">Rankings</button>
+    <button class="mode-tab"        id="tab-utility" onclick="setMode('utility')">Utilities</button>
+  </div>
+</div>
+
+<!-- ── Voter columns ────────────────────────────────────────────────── -->
+<div class="voters-wrap">
+
+  <div class="voter-card">
+    <div class="voter-name">Alice</div>
+    <div class="voter-hint" id="hint-0">drag to reorder ↕</div>
+
+    <ul class="rank-list" id="list-0" data-voter="0">
+      <li class="rank-item opt-french" draggable="true" data-option="french">
+        <span class="drag-handle">⠿</span><span class="rank-num">1st</span>
+        <span class="opt-emoji">🍽️</span><span class="opt-name">Fancy French Meal</span>
+      </li>
+      <li class="rank-item opt-salad" draggable="true" data-option="salad">
+        <span class="drag-handle">⠿</span><span class="rank-num">2nd</span>
+        <span class="opt-emoji">🥗</span><span class="opt-name">Salad</span>
+      </li>
+      <li class="rank-item opt-mc" draggable="true" data-option="mc">
+        <span class="drag-handle">⠿</span><span class="rank-num">3rd</span>
+        <span class="opt-emoji">🍟</span><span class="opt-name">McDonald's</span>
+      </li>
+    </ul>
+
+    <div class="util-inputs" id="util-0" style="display:none">
+      <div class="util-row opt-french">
+        <span class="opt-emoji">🍽️</span><span class="opt-name">Fancy French Meal</span>
+        <input type="number" class="util-input" data-voter="0" data-option="french" value="80" min="0">
+      </div>
+      <div class="util-row opt-salad">
+        <span class="opt-emoji">🥗</span><span class="opt-name">Salad</span>
+        <input type="number" class="util-input" data-voter="0" data-option="salad" value="50" min="0">
+      </div>
+      <div class="util-row opt-mc">
+        <span class="opt-emoji">🍟</span><span class="opt-name">McDonald's</span>
+        <input type="number" class="util-input" data-voter="0" data-option="mc" value="20" min="0">
+      </div>
+    </div>
+  </div>
+
+  <div class="voter-card">
+    <div class="voter-name">Bob</div>
+    <div class="voter-hint" id="hint-1">drag to reorder ↕</div>
+
+    <ul class="rank-list" id="list-1" data-voter="1">
+      <li class="rank-item opt-salad" draggable="true" data-option="salad">
+        <span class="drag-handle">⠿</span><span class="rank-num">1st</span>
+        <span class="opt-emoji">🥗</span><span class="opt-name">Salad</span>
+      </li>
+      <li class="rank-item opt-mc" draggable="true" data-option="mc">
+        <span class="drag-handle">⠿</span><span class="rank-num">2nd</span>
+        <span class="opt-emoji">🍟</span><span class="opt-name">McDonald's</span>
+      </li>
+      <li class="rank-item opt-french" draggable="true" data-option="french">
+        <span class="drag-handle">⠿</span><span class="rank-num">3rd</span>
+        <span class="opt-emoji">🍽️</span><span class="opt-name">Fancy French Meal</span>
+      </li>
+    </ul>
+
+    <div class="util-inputs" id="util-1" style="display:none">
+      <div class="util-row opt-french">
+        <span class="opt-emoji">🍽️</span><span class="opt-name">Fancy French Meal</span>
+        <input type="number" class="util-input" data-voter="1" data-option="french" value="10" min="0">
+      </div>
+      <div class="util-row opt-salad">
+        <span class="opt-emoji">🥗</span><span class="opt-name">Salad</span>
+        <input type="number" class="util-input" data-voter="1" data-option="salad" value="90" min="0">
+      </div>
+      <div class="util-row opt-mc">
+        <span class="opt-emoji">🍟</span><span class="opt-name">McDonald's</span>
+        <input type="number" class="util-input" data-voter="1" data-option="mc" value="70" min="0">
+      </div>
+    </div>
+  </div>
+
+  <div class="voter-card">
+    <div class="voter-name">Carol</div>
+    <div class="voter-hint" id="hint-2">drag to reorder ↕</div>
+
+    <ul class="rank-list" id="list-2" data-voter="2">
+      <li class="rank-item opt-mc" draggable="true" data-option="mc">
+        <span class="drag-handle">⠿</span><span class="rank-num">1st</span>
+        <span class="opt-emoji">🍟</span><span class="opt-name">McDonald's</span>
+      </li>
+      <li class="rank-item opt-french" draggable="true" data-option="french">
+        <span class="drag-handle">⠿</span><span class="rank-num">2nd</span>
+        <span class="opt-emoji">🍽️</span><span class="opt-name">Fancy French Meal</span>
+      </li>
+      <li class="rank-item opt-salad" draggable="true" data-option="salad">
+        <span class="drag-handle">⠿</span><span class="rank-num">3rd</span>
+        <span class="opt-emoji">🥗</span><span class="opt-name">Salad</span>
+      </li>
+    </ul>
+
+    <div class="util-inputs" id="util-2" style="display:none">
+      <div class="util-row opt-french">
+        <span class="opt-emoji">🍽️</span><span class="opt-name">Fancy French Meal</span>
+        <input type="number" class="util-input" data-voter="2" data-option="french" value="60" min="0">
+      </div>
+      <div class="util-row opt-salad">
+        <span class="opt-emoji">🥗</span><span class="opt-name">Salad</span>
+        <input type="number" class="util-input" data-voter="2" data-option="salad" value="20" min="0">
+      </div>
+      <div class="util-row opt-mc">
+        <span class="opt-emoji">🍟</span><span class="opt-name">McDonald's</span>
+        <input type="number" class="util-input" data-voter="2" data-option="mc" value="100" min="0">
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Results ───────────────────────────────────────────────────────── -->
+<div class="results-wrap">
+  <div class="results-title">Head-to-Head Matchups</div>
+  <div class="matchups" id="matchups"></div>
+  <div id="summary"></div>
+  <button class="reset-btn" id="reset-btn">Reset to classic Condorcet cycle</button>
+</div>
+
+<script>
+'use strict';
+
+const VOTER_NAMES = ['Alice', 'Bob', 'Carol'];
+const OPTS  = ['french', 'salad', 'mc'];
+const PAIRS = [['french','salad'], ['french','mc'], ['salad','mc']];
+const OPT   = {
+  french: { name: 'Fancy French Meal', emoji: '🍽️', pill: 'pill-french', bg: '#3949ab' },
+  salad:  { name: 'Salad',             emoji: '🥗',  pill: 'pill-salad',  bg: '#388e3c' },
+  mc:     { name: "McDonald's",         emoji: '🍟',  pill: 'pill-mc',     bg: '#bf360c' },
+};
+
+let mode = 'ranking';
+
+// ── Mode switch ────────────────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById('tab-ranking').classList.toggle('active', m === 'ranking');
+  document.getElementById('tab-utility').classList.toggle('active', m === 'utility');
+  for (let v = 0; v < 3; v++) {
+    document.getElementById(`list-${v}`).style.display  = m === 'ranking' ? '' : 'none';
+    document.getElementById(`util-${v}`).style.display  = m === 'utility' ? '' : 'none';
+    document.getElementById(`hint-${v}`).textContent    = m === 'ranking'
+      ? 'drag to reorder ↕' : 'enter cardinal utilities';
+  }
+  document.getElementById('subtitle').textContent = m === 'ranking'
+    ? 'Drag each voter\'s list to reorder preferences · The matchups update automatically'
+    : 'Enter utilities for each voter · Head-to-heads decided by summing utilities across voters';
+  document.getElementById('reset-btn').textContent = m === 'ranking'
+    ? 'Reset to classic Condorcet cycle' : 'Reset utilities to default values';
+  if (m === 'utility') {
+    // derive utilities from whatever rankings are currently set
+    getRankings().forEach((ranking, v) => {
+      ranking.forEach((opt, rank) => {
+        document.querySelector(`.util-input[data-voter="${v}"][data-option="${opt}"]`).value
+          = UTIL_SCALES[v][rank];
+      });
+    });
+  }
+  updateAll();
+}
+
+// ── Drag-and-drop (ranking mode) ───────────────────────────────────────────
+let dragging = null, draggingVoter = null;
+
+document.querySelectorAll('.rank-item').forEach(item => {
+  item.addEventListener('dragstart', e => {
+    dragging = item;
+    draggingVoter = item.closest('.rank-list').dataset.voter;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', item.dataset.option);
+    setTimeout(() => item.classList.add('dragging'), 0);
+  });
+  item.addEventListener('dragend', () => {
+    item.classList.remove('dragging');
+    dragging = null; draggingVoter = null;
+    updateAll();
+  });
+});
+
+document.querySelectorAll('.rank-list').forEach(list => {
+  list.addEventListener('dragover', e => {
+    if (!dragging || list.dataset.voter !== draggingVoter) return;
+    e.preventDefault();
+    const after = getInsertAfter(list, e.clientY);
+    after ? list.insertBefore(dragging, after) : list.appendChild(dragging);
+    updateRankNums(list);
+  });
+});
+
+function getInsertAfter(list, y) {
+  for (const item of list.querySelectorAll('.rank-item:not(.dragging)')) {
+    const box = item.getBoundingClientRect();
+    if (y < box.top + box.height / 2) return item;
+  }
+  return null;
+}
+
+function updateRankNums(list) {
+  const labels = ['1st', '2nd', '3rd'];
+  [...list.querySelectorAll('.rank-item')].forEach((el, i) => {
+    el.querySelector('.rank-num').textContent = labels[i];
+  });
+}
+
+// ── Utility inputs ─────────────────────────────────────────────────────────
+document.querySelectorAll('.util-input').forEach(inp => inp.addEventListener('input', updateAll));
+
+function getUtilities() {
+  const u = [{}, {}, {}];
+  document.querySelectorAll('.util-input').forEach(inp => {
+    u[+inp.dataset.voter][inp.dataset.option] = Math.max(0, parseFloat(inp.value) || 0);
+  });
+  return u;
+}
+
+// ── Shared helpers ─────────────────────────────────────────────────────────
+const pill = o => `<span class="opt-pill ${OPT[o].pill}">${OPT[o].emoji} ${OPT[o].name}</span>`;
+
+function scoreClass(mine, theirs) {
+  return mine > theirs ? 'score-win' : mine < theirs ? 'score-lose' : 'score-eq';
+}
+
+// ── Ranking mode rendering ─────────────────────────────────────────────────
+function getRankings() {
+  return [0,1,2].map(v =>
+    [...document.getElementById(`list-${v}`).querySelectorAll('.rank-item')]
+      .map(el => el.dataset.option)
+  );
+}
+
+function rankPairwise(a, b, rankings) {
+  let sA = 0, sB = 0;
+  const who = { [a]: [], [b]: [] };
+  rankings.forEach((rank, v) => {
+    if (rank.indexOf(a) < rank.indexOf(b)) { sA++; who[a].push(VOTER_NAMES[v]); }
+    else                                    { sB++; who[b].push(VOTER_NAMES[v]); }
+  });
+  return { sA, sB, winner: sA >= sB ? a : b, who };
+}
+
+function renderRanking() {
+  for (let v = 0; v < 3; v++) updateRankNums(document.getElementById(`list-${v}`));
+  const rankings = getRankings();
+  const results  = PAIRS.map(([a, b]) => ({ a, b, ...rankPairwise(a, b, rankings) }));
+
+  document.getElementById('matchups').innerHTML = results.map(({ a, b, sA, sB, winner, who }) => {
+    const iA = OPT[a], iB = OPT[b], iW = OPT[winner];
+    const bd = [
+      who[a].length ? `${iA.emoji} ${who[a].join(', ')}` : '',
+      who[b].length ? `${iB.emoji} ${who[b].join(', ')}` : '',
+    ].filter(Boolean).join('<br>');
+    return `
+      <div class="matchup-card">
+        <div class="matchup-opts">
+          <div class="m-opt">
+            <span class="m-opt-emoji">${iA.emoji}</span>
+            <span class="m-opt-name">${iA.name}</span>
+            <span class="m-opt-score ${scoreClass(sA,sB)}">${sA}</span>
+          </div>
+          <div class="m-vs">vs</div>
+          <div class="m-opt">
+            <span class="m-opt-emoji">${iB.emoji}</span>
+            <span class="m-opt-name">${iB.name}</span>
+            <span class="m-opt-score ${scoreClass(sB,sA)}">${sB}</span>
+          </div>
+        </div>
+        <span class="m-winner-badge" style="background:${iW.bg}">${iW.emoji} ${iW.name} wins</span>
+        <div class="m-breakdown">${bd}</div>
+      </div>`;
+  }).join('');
+
+  const beats = { french: [], salad: [], mc: [] };
+  results.forEach(({ winner, a, b }) => beats[winner].push(winner === a ? b : a));
+  const condorcetWinner = OPTS.find(o => beats[o].length === 2);
+  const sumEl = document.getElementById('summary');
+
+  if (condorcetWinner) {
+    const info   = OPT[condorcetWinner];
+    const beaten = beats[condorcetWinner].map(o => `${OPT[o].emoji} ${OPT[o].name}`).join(' and ');
+    sumEl.className = 'summary-box summary-winner';
+    sumEl.innerHTML = `
+      <div class="summary-label">✓ Condorcet Winner: ${info.emoji} ${info.name}</div>
+      <div class="summary-sub">Beats ${beaten} in direct majority votes.</div>`;
+  } else {
+    let cy = null;
+    outer: for (const a of OPTS) for (const b of beats[a]) for (const c of beats[b]) {
+      if (beats[c].includes(a)) { cy = [a, b, c]; break outer; }
+    }
+    const arr = `<span class="cycle-arrow">→</span>`;
+    sumEl.className = 'summary-box summary-cycle';
+    sumEl.innerHTML = `
+      <div class="summary-label">⚠ Condorcet Cycle — no majority winner</div>
+      <div class="cycle-chain">
+        ${pill(cy[0])} ${arr} ${pill(cy[1])} ${arr} ${pill(cy[2])} ${arr} ${pill(cy[0])}
+        <span style="color:#bbb;font-size:13px"> ···</span>
+      </div>
+      <div class="summary-sub" style="margin-top:8px">
+        A majority prefers the first option to the second, the second to the third,
+        and the third back to the first. The outcome depends on the order of voting.
+      </div>`;
+  }
+}
+
+// ── Utility mode rendering ─────────────────────────────────────────────────
+function utilPairwise(a, b, utils) {
+  let tA = 0, tB = 0;
+  const rows = VOTER_NAMES.map((name, v) => {
+    const uA = utils[v][a] ?? 0, uB = utils[v][b] ?? 0;
+    tA += uA; tB += uB;
+    return { name, uA, uB };
+  });
+  return { tA, tB, winner: tA !== tB ? (tA > tB ? a : b) : null, rows };
+}
+
+function renderUtility() {
+  const utils   = getUtilities();
+  const results = PAIRS.map(([a, b]) => ({ a, b, ...utilPairwise(a, b, utils) }));
+
+  document.getElementById('matchups').innerHTML = results.map(({ a, b, tA, tB, winner, rows }) => {
+    const iA = OPT[a], iB = OPT[b];
+    const iW = winner ? OPT[winner] : null;
+    const bdRows = rows.map(({ name, uA, uB }) => `
+      <div class="util-bd-row">
+        <span class="bd-name">${name}</span>
+        <span class="bd-val-a ${uA > uB ? 'bd-hi' : uA < uB ? 'bd-lo' : 'bd-eq'}">${uA}</span>
+        <span class="bd-mid">·</span>
+        <span class="bd-val-b ${uB > uA ? 'bd-hi' : uB < uA ? 'bd-lo' : 'bd-eq'}">${uB}</span>
+      </div>`).join('');
+    const badge = winner
+      ? `<span class="m-winner-badge" style="background:${iW.bg}">${iW.emoji} ${iW.name} wins</span>`
+      : `<span class="m-winner-badge" style="background:#888">Tie</span>`;
+    return `
+      <div class="matchup-card">
+        <div class="matchup-opts">
+          <div class="m-opt">
+            <span class="m-opt-emoji">${iA.emoji}</span>
+            <span class="m-opt-name">${iA.name}</span>
+            <span class="m-opt-score ${scoreClass(tA,tB)}">${tA}</span>
+          </div>
+          <div class="m-vs">vs</div>
+          <div class="m-opt">
+            <span class="m-opt-emoji">${iB.emoji}</span>
+            <span class="m-opt-name">${iB.name}</span>
+            <span class="m-opt-score ${scoreClass(tB,tA)}">${tB}</span>
+          </div>
+        </div>
+        ${badge}
+        <div class="util-bd">
+          ${bdRows}
+          <div class="util-bd-total">
+            <span class="total-lbl">Total</span>
+            <span class="total-a ${scoreClass(tA,tB)}">${tA}</span>
+            <span class="bd-mid">·</span>
+            <span class="total-b ${scoreClass(tB,tA)}">${tB}</span>
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+
+  // Social ranking by total utility
+  const totals = Object.fromEntries(OPTS.map(o => [o, utils.reduce((s, v) => s + (v[o] ?? 0), 0)]));
+  const ranked = [...OPTS].sort((a, b) => totals[b] - totals[a]);
+  const ordinals = ['1st', '2nd', '3rd'];
+  const socRows = ranked.map((o, i) => `
+    <div class="soc-row">
+      <span class="soc-rank">${ordinals[i]}</span>
+      <span class="soc-pill">${pill(o)}</span>
+      <span class="soc-pts">${totals[o]} pts</span>
+    </div>`).join('');
+
+  const sumEl = document.getElementById('summary');
+  sumEl.className = 'summary-box summary-utility';
+  sumEl.innerHTML = `
+    <div class="summary-label">Social Ranking by Total Utility</div>
+    <div class="soc-ranking">${socRows}</div>
+    <div class="soc-note">Summing utilities always produces a transitive ranking — no cycles possible.</div>`;
+}
+
+// ── Main update ────────────────────────────────────────────────────────────
+function updateAll() {
+  mode === 'ranking' ? renderRanking() : renderUtility();
+}
+
+// ── Reset ──────────────────────────────────────────────────────────────────
+const RESET_RANKINGS = [['french','salad','mc'], ['salad','mc','french'], ['mc','french','salad']];
+// per-voter utility scales: [1st-place value, 2nd-place value, 3rd-place value]
+const UTIL_SCALES    = [[80, 50, 20], [90, 70, 10], [100, 60, 20]];
+
+document.getElementById('reset-btn').addEventListener('click', () => {
+  if (mode === 'ranking') {
+    RESET_RANKINGS.forEach((order, v) => {
+      const list = document.getElementById(`list-${v}`);
+      order.forEach(opt => list.appendChild(list.querySelector(`[data-option="${opt}"]`)));
+    });
+  } else {
+    RESET_RANKINGS.forEach((ranking, v) => {
+      ranking.forEach((opt, rank) => {
+        document.querySelector(`.util-input[data-voter="${v}"][data-option="${opt}"]`).value
+          = UTIL_SCALES[v][rank];
+      });
+    });
+  }
+  updateAll();
+});
+
+updateAll();
+</script>
+</body>
+</html>
